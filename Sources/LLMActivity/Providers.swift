@@ -3,7 +3,7 @@ import Foundation
 import SQLite3
 
 enum Provider: String, CaseIterable, Identifiable {
-    case claude, codex, cursor
+    case claude, codex, cursor, antigravity
 
     var id: String { rawValue }
 
@@ -12,6 +12,7 @@ enum Provider: String, CaseIterable, Identifiable {
         case .claude: return "Claude Code"
         case .codex: return "Codex"
         case .cursor: return "Cursor"
+        case .antigravity: return "Antigravity"
         }
     }
     var shortName: String {
@@ -19,6 +20,7 @@ enum Provider: String, CaseIterable, Identifiable {
         case .claude: return "Claude"
         case .codex: return "Codex"
         case .cursor: return "Cursor"
+        case .antigravity: return "Antigravity"
         }
     }
     var color: NSColor {
@@ -26,6 +28,7 @@ enum Provider: String, CaseIterable, Identifiable {
         case .claude: return NSColor(srgbRed: 0xE8 / 255, green: 0x84 / 255, blue: 0x5C / 255, alpha: 1)
         case .codex: return NSColor(srgbRed: 0x34 / 255, green: 0xD3 / 255, blue: 0x99 / 255, alpha: 1)
         case .cursor: return NSColor(srgbRed: 0xA7 / 255, green: 0x8B / 255, blue: 0xFA / 255, alpha: 1)
+        case .antigravity: return NSColor(srgbRed: 0x4C / 255, green: 0x8B / 255, blue: 0xF5 / 255, alpha: 1)
         }
     }
 
@@ -36,6 +39,7 @@ enum Provider: String, CaseIterable, Identifiable {
         case .claude: return "asterisk"
         case .codex: return "terminal"
         case .cursor: return "cube.fill"
+        case .antigravity: return "sparkle"
         }
     }
 
@@ -49,6 +53,7 @@ enum Provider: String, CaseIterable, Identifiable {
         case .claude: return [c(0xE8845C), c(0xECC06F), c(0xF7E2C0)]
         case .codex: return [c(0x34D399), c(0xB8E986)]
         case .cursor: return [c(0xA78BFA), c(0x7DC4FA)]
+        case .antigravity: return [c(0x4C8BF5), c(0xF472B6)]
         }
     }
     /// Tone of limit i; extra limits reuse the innermost tone.
@@ -60,6 +65,7 @@ enum Provider: String, CaseIterable, Identifiable {
         case .claude: return ClaudeAuth.rawJSON() != nil
         case .codex: return FileManager.default.fileExists(atPath: CodexAuth.path)
         case .cursor: return CursorAuth.keychainToken() != nil || FileManager.default.fileExists(atPath: CursorAuth.dbPath)
+        case .antigravity: return AntigravityAuth.rawJSON() != nil
         }
     }
 
@@ -67,7 +73,7 @@ enum Provider: String, CaseIterable, Identifiable {
     var minPollInterval: TimeInterval {
         switch self {
         case .claude: return 300
-        case .codex, .cursor: return 60
+        case .codex, .cursor, .antigravity: return 60
         }
     }
 
@@ -96,8 +102,17 @@ enum Provider: String, CaseIterable, Identifiable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        case .antigravity:
+            // Same call the agy CLI makes; every model carries its pool's quotaInfo.
+            let token = try AntigravityAuth.accessToken()
+            req = URLRequest(url: URL(string: "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels")!)
+            req.httpMethod = "POST"
+            req.httpBody = Data("{}".utf8)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        req.setValue("llmactivity", forHTTPHeaderField: "User-Agent")
+        // cloudcode-pa answers 403 unless the User-Agent starts with "antigravity".
+        req.setValue(self == .antigravity ? "antigravity" : "llmactivity", forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await session.data(for: req)
         let http = resp as? HTTPURLResponse
         let code = http?.statusCode ?? 0
@@ -111,6 +126,7 @@ enum Provider: String, CaseIterable, Identifiable {
         case .claude: return try Self.parseClaude(data)
         case .codex: return try Self.parseCodex(data)
         case .cursor: return try Self.parseCursor(data)
+        case .antigravity: return try Self.parseAntigravity(data)
         }
     }
 
@@ -182,6 +198,27 @@ enum Provider: String, CaseIterable, Identifiable {
         let days = (start.flatMap { s in endMs.map { ($0 - s) / 86_400_000 } }) ?? 0
         return [UsageLimit(key: "total", label: days > 0 && days < 8 ? "Weekly" : "Monthly", percent: total, resetsAt: end)]
     }
+
+    /// Rings outer→inner: Gemini pool, Claude pool. Antigravity meters each vendor's
+    /// models as one shared pool, so every model of a vendor repeats the same
+    /// remainingFraction; take the lowest one and its reset. Models with no
+    /// resetTime (tab completion) are unmetered and skipped.
+    static func parseAntigravity(_ data: Data) throws -> [UsageLimit] {
+        let root = try json(data)
+        guard let models = root["models"] as? [String: [String: Any]] else { throw ProviderError.unexpected("no models") }
+        var out: [UsageLimit] = []
+        for (key, vendor, label) in [("google", "MODEL_PROVIDER_GOOGLE", "Gemini"), ("anthropic", "MODEL_PROVIDER_ANTHROPIC", "Claude")] {
+            let quotas = models.values.filter { $0["modelProvider"] as? String == vendor }
+                .compactMap { $0["quotaInfo"] as? [String: Any] }
+                .filter { $0["resetTime"] != nil }
+            guard let q = quotas.min(by: { ($0["remainingFraction"] as? Double ?? 0) < ($1["remainingFraction"] as? Double ?? 0) }) else { continue }
+            // proto3 JSON omits a zero remainingFraction, so a spent pool has none.
+            let left = q["remainingFraction"] as? Double ?? 0
+            out.append(UsageLimit(key: key, label: label, percent: (1 - left) * 100, resetsAt: DateParse.iso(q["resetTime"])))
+        }
+        guard !out.isEmpty else { throw ProviderError.unexpected("no quotaInfo") }
+        return out
+    }
 }
 
 
@@ -229,6 +266,45 @@ enum CodexAuth {
             throw ProviderError.auth("No Codex login in ~/.codex/auth.json")
         }
         return (token, tokens["account_id"] as? String)
+    }
+}
+
+enum AntigravityAuth {
+    /// The agy CLI saves its Google OAuth token with go-keyring: Keychain service "gemini",
+    /// account "antigravity", value "go-keyring-base64:" + base64(JSON). Read via
+    /// /usr/bin/security for the same reason as ClaudeAuth.
+    static func rawJSON() -> [String: Any]? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        p.arguments = ["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = Pipe()
+        guard (try? p.run()) != nil else { return nil }
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { return nil }
+        var s = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = "go-keyring-base64:"
+        if s.hasPrefix(prefix) {
+            guard let d = Data(base64Encoded: String(s.dropFirst(prefix.count))) else { return nil }
+            s = String(decoding: d, as: UTF8.self)
+        }
+        return (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]
+    }
+
+    // ponytail: no refresh, like the other tools; the token lives 1h, so the ring goes stale
+    // an hour after agy last ran. Refresh with token.refresh_token if that bites.
+    static func accessToken() throws -> String {
+        guard let root = rawJSON() else { throw ProviderError.auth("No Antigravity login in Keychain") }
+        guard let tok = root["token"] as? [String: Any],
+              let access = tok["access_token"] as? String, !access.isEmpty else {
+            throw ProviderError.auth("Antigravity Keychain item has no access_token")
+        }
+        if let exp = DateParse.iso(tok["expiry"]), exp < Date() {
+            throw ProviderError.auth("Token expired, run `agy` once")
+        }
+        return access
     }
 }
 

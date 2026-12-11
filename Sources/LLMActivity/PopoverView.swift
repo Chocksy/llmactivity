@@ -47,7 +47,7 @@ struct PopoverView: View {
             ProviderCard(usage: u, settings: settings, now: poller.lastRefresh ?? Date()).padding(.top, 8)
         }
         if poller.usages.isEmpty {
-            Text("No Claude Code, Codex or Cursor login found on this Mac.")
+            Text("No Claude Code, Codex, Cursor or Antigravity login found on this Mac.")
                 .foregroundStyle(.secondary).padding(.vertical, 12)
         } else if rows.isEmpty {
             Text("All tools hidden. Enable one in Settings.")

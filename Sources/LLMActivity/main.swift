@@ -10,6 +10,13 @@ MainActor.assumeIsolated {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)   // menu bar only, no Dock icon
 
+    // --shots DIR: render the README screenshots and quit (see Shots.swift).
+    if let i = CommandLine.arguments.firstIndex(of: "--shots"), i + 1 < CommandLine.arguments.count {
+        let dir = CommandLine.arguments[i + 1]
+        Task { @MainActor in exit(await runShots(dir)) }
+        app.run()
+    }
+
     // Keep polling while the Mac is idle (App Nap would otherwise stall the timer).
     let activity = ProcessInfo.processInfo.beginActivity(
         options: [.userInitiatedAllowingIdleSystemSleep], reason: "Polling AI usage limits")

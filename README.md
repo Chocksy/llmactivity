@@ -1,15 +1,15 @@
 # llmactivity
 
-Apple-Activity-style usage rings for the AI coding tools on your Mac: Claude Code, Codex, Cursor. Each tool gets its own menu bar icon, a popover lists every limit with its reset countdown, and an optional desktop widget puts the same rings on your wallpaper. No login: it reads the credentials the tools already store locally.
+Apple-Activity-style usage rings for the AI coding tools on your Mac: Claude Code, Codex, Cursor, Antigravity. Each tool gets its own menu bar icon, a popover lists every limit with its reset countdown, and an optional desktop widget puts the same rings on your wallpaper. No login: it reads the credentials the tools already store locally.
 
-<img src="docs/screenshots/popover.png" width="560" alt="llmactivity popover under the menu bar: usage cards for Claude Code, Codex and Cursor with rings, bars and reset times; the Fable limit is hidden and Cursor's API ring is red at 100%">
+<img src="docs/screenshots/popover.png" width="560" alt="llmactivity popover under the menu bar: usage cards for Claude Code, Codex, Cursor and Antigravity with rings, bars and reset times; the Fable limit is hidden">
 
 ## Features
 
 - **One ring stack per installed tool.** A tool with no local login shows nothing at all.
-- **Every billing window is a ring**, not just the 5h session. Claude Code gets three, Codex two, Cursor one or two depending on the plan.
+- **Every billing window is a ring**, not just the 5h session. Claude Code gets three, Codex two, Cursor one or two depending on the plan, Antigravity two (its Gemini and Claude model pools).
 - **Clock order.** The fast window sits outside like a clock's second hand, slower budgets sit toward the center. Session on the rim, weekly in the middle.
-- **Brand-family colors per ring.** Claude runs warm orange to cream, Codex green to lime, Cursor violet to blue.
+- **Brand-family colors per ring.** Claude runs warm orange to cream, Codex green to lime, Cursor violet to blue, Antigravity blue to pink.
 - **Rings warn as they fill.** Past 60% a ring warms toward amber, past 85% toward red, and from 95% it is plain red. The percent turns the same color.
 - **Hide single limits.** Click a limit row in the popover, or untick it in Settings, to drop its ring (handy for a model you stopped using).
 - **Reset times** on every row: "Resets in 4h 24m", "Resets Thu 10:32", "Resets Oct 22".
@@ -32,11 +32,11 @@ Two styles, picked in Settings.
 
 **Edge strip:** a black strip docked to a screen edge, above your windows. Each tool's logo sits inside its rings with the fullest limit underneath. Hover one and its card slides out.
 
-<img src="docs/screenshots/edge-strip.png" width="560" alt="Black edge strip on the right edge of the screen with Claude, Codex and Cursor rings; a card for Claude Code points at the hovered ring">
+<img src="docs/screenshots/edge-strip.png" width="560" alt="Black edge strip on the right edge of the screen with Claude, Codex, Cursor and Antigravity rings; a card for Claude Code points at the hovered ring">
 
 **Card:** the same ring stacks, larger, on a translucent card above the wallpaper and under your app windows. Drag it anywhere.
 
-<img src="docs/screenshots/widget.png" width="560" alt="Translucent desktop card with three ring stacks and each ring's percent">
+<img src="docs/screenshots/widget.png" width="560" alt="Translucent desktop card with four ring stacks and each ring's percent">
 
 ## Providers
 
@@ -45,12 +45,13 @@ Two styles, picked in Settings.
 | Claude Code | 5h session · model weekly (e.g. Fable) · Weekly | `#E8845C` `#ECC06F` `#F7E2C0` | Keychain item `Claude Code-credentials` |
 | Codex | 5h session · Weekly | `#34D399` `#B8E986` | `~/.codex/auth.json` |
 | Cursor | Weekly (Super plans) or API models · Auto (older plans) | `#A78BFA` `#7DC4FA` | Keychain item `cursor-access-token` (cursor-agent), else IDE token in `state.vscdb` |
+| Antigravity | Gemini models · Claude models | `#4C8BF5` `#F472B6` | Keychain item `gemini` / account `antigravity` (the `agy` CLI) |
 
 ## How it gets the data
 
-It reads the credentials each tool already wrote to this Mac, then calls that vendor's own usage endpoint: `api.anthropic.com/api/oauth/usage`, `chatgpt.com/backend-api/wham/usage`, `api2.cursor.sh` (`DashboardService/GetCurrentPeriodUsage`). Nothing goes anywhere else. There is no account, no server, no telemetry.
+It reads the credentials each tool already wrote to this Mac, then calls that vendor's own usage endpoint: `api.anthropic.com/api/oauth/usage`, `chatgpt.com/backend-api/wham/usage`, `api2.cursor.sh` (`DashboardService/GetCurrentPeriodUsage`), `cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels` (Antigravity puts a `quotaInfo` on every model). Nothing goes anywhere else. There is no account, no server, no telemetry.
 
-Claude is polled at most once every 5 minutes, because Anthropic rate-limits that usage endpoint hard. Codex and Cursor are polled every 60 seconds. On an HTTP 429 the app honors `Retry-After` and keeps showing the last good numbers.
+Claude is polled at most once every 5 minutes, because Anthropic rate-limits that usage endpoint hard. Codex, Cursor and Antigravity are polled every 60 seconds. On an HTTP 429 the app honors `Retry-After` and keeps showing the last good numbers.
 
 ## Build and install
 
@@ -60,7 +61,8 @@ Requires macOS 13 or later and a Swift 5.9+ toolchain. Pure Swift Package Manage
 swift build -c release
 .build/release/LLMActivity --dump         # print live limits and exit
 .build/release/LLMActivity --parsecheck   # parser self-test
-.build/release/LLMActivity --show-popover # open the popover 3s after launch (for screenshots)
+.build/release/LLMActivity --show-popover # open the popover 3s after launch
+.build/release/LLMActivity --shots /tmp/shots && python3 scripts/frame-shots.py /tmp/shots docs/screenshots  # README screenshots (needs Pillow)
 scripts/make-app.sh 0.2.0                 # LLMActivity.app (ad-hoc signed)
 scripts/make-dmg.sh 0.2.0
 ```
@@ -83,8 +85,8 @@ In the popover's Settings (gear): per-tool and per-limit checkboxes, **Monochrom
 defaults write com.chocksy.llmactivity pollInterval 30   # seconds, floor 15
 ```
 
-Claude ignores anything under 5 minutes (see above). Codex and Cursor use `pollInterval`.
+Claude ignores anything under 5 minutes (see above). Codex, Cursor and Antigravity use `pollInterval`.
 
 ## Known limits
 
-No token refresh. If a tool's token expired, the icon dims and the popover says so. Open that tool once and the next poll recovers.
+No token refresh. If a tool's token expired, the icon dims and the popover says so. Open that tool once and the next poll recovers. Antigravity hits this most: `agy` saves a token that lasts one hour, so its rings go stale an hour after you last ran it.

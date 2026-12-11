@@ -132,6 +132,22 @@ enum Fixtures {
      "planUsage": {"autoPercentUsed": 15.3, "apiPercentUsed": 71.2, "totalPercentUsed": 20.0}
     }
     """#
+    // Trimmed live fetchAvailableModels response (2026-12-11). The Gemini pool is 21% used,
+    // Claude is untouched, tab completion has no resetTime and must be skipped.
+    static let antigravity = #"""
+    {
+     "models": {
+      "claude-opus-5-5-high": {"displayName": "Claude Opus 5.5 (High)", "modelProvider": "MODEL_PROVIDER_ANTHROPIC",
+       "quotaInfo": {"remainingFraction": 1, "resetTime": "2026-12-11T17:51:11Z"}},
+      "claude-sonnet-5-5-low": {"displayName": "Claude Sonnet 5.5 (Low)", "modelProvider": "MODEL_PROVIDER_ANTHROPIC",
+       "quotaInfo": {"remainingFraction": 1, "resetTime": "2026-12-11T17:51:11Z"}},
+      "gemini-3-flash": {"displayName": "Gemini 3 Flash", "modelProvider": "MODEL_PROVIDER_GOOGLE",
+       "quotaInfo": {"remainingFraction": 0.7873819, "resetTime": "2026-12-11T16:55:04Z"}},
+      "tab_flash_lite_preview": {"modelProvider": "MODEL_PROVIDER_GOOGLE", "quotaInfo": {"remainingFraction": 1}}
+     },
+     "defaultAgentModelId": "claude-opus-5-5-high"
+    }
+    """#
 }
 
 /// `--parsecheck`: the one runnable check. Drives the pure parsers with the
@@ -162,6 +178,10 @@ func runParseCheck() -> Int32 {
         check("cursor2", try Provider.parseCursor(Data(Fixtures.cursorSplit.utf8)), [
             ("API models", 71, "2026-12-13T05:30:11Z"),
             ("Auto", 15, "2026-12-13T05:30:11Z"),
+        ])
+        check("antigrav", try Provider.parseAntigravity(Data(Fixtures.antigravity.utf8)), [
+            ("Gemini", 21, "2026-12-11T16:55:04Z"),
+            ("Claude", 0, "2026-12-11T17:51:11Z"),
         ])
         // Garbage must throw, not crash or return empty.
         do { _ = try Provider.parseClaude(Data("{}".utf8)); print("  empty    FAIL (no throw)"); pass = false }
