@@ -293,18 +293,41 @@ enum AntigravityAuth {
         return (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]
     }
 
-    // ponytail: no refresh, like the other tools; the token lives 1h, so the ring goes stale
-    // an hour after agy last ran. Refresh with token.refresh_token if that bites.
     static func accessToken() throws -> String {
+        if let t = try savedToken() { return t }
+        renewViaCLI()
+        if let t = try savedToken() { return t }
+        throw ProviderError.auth("Token expired, run `agy` once")
+    }
+
+    /// The Keychain token, or nil once it has expired.
+    private static func savedToken() throws -> String? {
         guard let root = rawJSON() else { throw ProviderError.auth("No Antigravity login in Keychain") }
         guard let tok = root["token"] as? [String: Any],
               let access = tok["access_token"] as? String, !access.isEmpty else {
             throw ProviderError.auth("Antigravity Keychain item has no access_token")
         }
-        if let exp = DateParse.iso(tok["expiry"]), exp < Date() {
-            throw ProviderError.auth("Token expired, run `agy` once")
-        }
+        if let exp = DateParse.iso(tok["expiry"]), exp < Date() { return nil }
         return access
+    }
+
+    /// The token lives 1h and nothing renews it while agy is closed. Any agy run does so
+    /// silently with its saved refresh token; `agy usage` is one that sends no prompt.
+    /// ponytail: only the usual install paths, a GUI app doesn't get the shell's PATH.
+    private static func renewViaCLI() {
+        let paths = [NSHomeDirectory() + "/.local/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"]
+        guard let agy = paths.first(where: FileManager.default.isExecutableFile(atPath:)) else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: agy)
+        p.arguments = ["usage"]
+        p.currentDirectoryURL = FileManager.default.temporaryDirectory
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in exited.signal() }
+        guard (try? p.run()) != nil else { return }
+        if exited.wait(timeout: .now() + 15) == .timedOut { p.terminate() }
     }
 }
 

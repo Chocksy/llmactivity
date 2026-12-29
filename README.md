@@ -89,4 +89,4 @@ Claude ignores anything under 5 minutes (see above). Codex, Cursor and Antigravi
 
 ## Known limits
 
-No token refresh. If a tool's token expired, the icon dims and the popover says so. Open that tool once and the next poll recovers. Antigravity hits this most: `agy` saves a token that lasts one hour, so its rings go stale an hour after you last ran it.
+No token refresh for Claude Code, Codex and Cursor. If a tool's token expired, the icon dims and the popover says so. Open that tool once and the next poll recovers. Antigravity tokens last one hour, so when one expires the app runs `agy usage` in the background, which renews it without sending a prompt.
